@@ -322,16 +322,26 @@ class TestConnectionTest:
         assert CorrectionEngine(mode="cloud_api").test_connection().kind == "no_key"
 
     def test_custom_without_base_url_is_not_sent_to_openai(self) -> None:
-        engine = CorrectionEngine(mode="cloud_api", api_provider="custom", api_key="k", api_model="m")
+        engine = CorrectionEngine(
+            mode="cloud_api", api_provider="custom", api_key="k", api_model="m"
+        )
         assert engine.test_connection().kind == "no_base_url"
 
     def test_missing_model_and_scheme(self) -> None:
         no_model = CorrectionEngine(
-            mode="cloud_api", api_provider="custom", api_key="k", api_model=" ", api_base_url="https://x/v1"
+            mode="cloud_api",
+            api_provider="custom",
+            api_key="k",
+            api_model=" ",
+            api_base_url="https://x/v1",
         )
         assert no_model.test_connection().kind == "no_model"
         no_scheme = CorrectionEngine(
-            mode="cloud_api", api_provider="custom", api_key="k", api_model="m", api_base_url="api.x.com/v1"
+            mode="cloud_api",
+            api_provider="custom",
+            api_key="k",
+            api_model="m",
+            api_base_url="api.x.com/v1",
         )
         assert no_scheme.test_connection().kind == "bad_url"
 
@@ -399,6 +409,12 @@ class TestConnectionTest:
 
 class TestNormalizeBaseUrl:
     def test_pasted_full_endpoint_is_trimmed(self) -> None:
-        assert normalize_base_url("https://api.x.com/v1/chat/completions/") == "https://api.x.com/v1"
-        assert normalize_base_url(" https://api.anthropic.com/v1/messages ") == "https://api.anthropic.com"
+        assert (
+            normalize_base_url("https://api.x.com/v1/chat/completions/")
+            == "https://api.x.com/v1"
+        )
+        assert (
+            normalize_base_url(" https://api.anthropic.com/v1/messages ")
+            == "https://api.anthropic.com"
+        )
         assert normalize_base_url("https://api.x.com/v1/") == "https://api.x.com/v1"

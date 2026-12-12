@@ -113,7 +113,9 @@ class ConnectionTest:
 class _Streamed:
     text: str = ""
     reason: str | None = None
-    stray: str = ""  # start of any body that is not SSE data (HTML page, plain JSON error)
+    stray: str = (
+        ""  # start of any body that is not SSE data (HTML page, plain JSON error)
+    )
     thought: bool = False  # the model streamed reasoning
 
 
@@ -217,11 +219,19 @@ class CorrectionEngine:
                 ok=False, kind="http", status=exc.status, detail=exc.detail, url=url
             )
         except httpx.TimeoutException as exc:
-            return ConnectionTest(ok=False, kind="timeout", detail=_describe(exc), url=url)
+            return ConnectionTest(
+                ok=False, kind="timeout", detail=_describe(exc), url=url
+            )
         except ValueError as exc:  # a data: line that is not JSON
-            return ConnectionTest(ok=False, kind="protocol", detail=_describe(exc), url=url)
-        except Exception as exc:  # noqa: BLE001 - any transport failure is reported as-is
-            return ConnectionTest(ok=False, kind="network", detail=_describe(exc), url=url)
+            return ConnectionTest(
+                ok=False, kind="protocol", detail=_describe(exc), url=url
+            )
+        except (
+            Exception
+        ) as exc:  # noqa: BLE001 - any transport failure is reported as-is
+            return ConnectionTest(
+                ok=False, kind="network", detail=_describe(exc), url=url
+            )
         latency_ms = round((time.perf_counter() - started) * 1000)
         text = streamed.text.strip()
         if streamed.reason in TRUNCATED_REASONS:
@@ -249,7 +259,9 @@ class CorrectionEngine:
             return "no_key"
         if self._api_provider == "custom" and not self._api_base_url:
             return "no_base_url"  # without it the request would silently go to OpenAI
-        if self._api_base_url and not self._api_base_url.startswith(("http://", "https://")):
+        if self._api_base_url and not self._api_base_url.startswith(
+            ("http://", "https://")
+        ):
             return "bad_url"
         if not self._api_model.strip():
             return "no_model"
@@ -333,7 +345,9 @@ class CorrectionEngine:
                         raise _Stopped
                     if not line.startswith("data:"):
                         if line.strip() and not line.startswith(SSE_FIELDS):
-                            out.stray = (out.stray + line.strip() + " ")[:ERROR_DETAIL_CHARS]
+                            out.stray = (out.stray + line.strip() + " ")[
+                                :ERROR_DETAIL_CHARS
+                            ]
                         continue
                     payload = line[5:].strip()
                     if payload == "[DONE]":
