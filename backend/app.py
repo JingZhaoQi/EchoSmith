@@ -294,6 +294,21 @@ async def update_settings(
     return JSONResponse(settings_manager.snapshot())
 
 
+@app.post("/api/settings/test-correction")
+async def test_correction(_: None = Depends(verify_token)) -> JSONResponse:
+    """Make one real correction request with the saved settings; report latency or the exact error."""
+    cfg = settings_manager.get().correction
+    probe = CorrectionEngine(
+        mode="cloud_api",
+        api_provider=cfg.api_provider,
+        api_key=cfg.api_key,
+        api_model=cfg.api_model,
+        api_base_url=cfg.api_base_url,
+    )
+    result = await asyncio.to_thread(probe.test_connection)
+    return JSONResponse(asdict(result))
+
+
 @app.post("/api/settings/reset-usage")
 async def reset_usage(_: None = Depends(verify_token)) -> JSONResponse:
     settings_manager.reset_usage()

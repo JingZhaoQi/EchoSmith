@@ -100,14 +100,13 @@ export function HotwordEditor({ correctionOn }: { correctionOn: boolean }): JSX.
   const needle = query.trim();
   const shown = needle ? list.words.filter((w) => w.includes(needle)) : list.words;
   const unused = new Set(list.words.slice(list.in_prompt));
-  const input =
-    "w-full rounded-lg border border-black/[0.1] bg-white py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/40 dark:border-white/[0.1] dark:bg-zinc-800";
+  const input = "field-input !py-1.5";
 
   return (
     <section>
       <div className="mb-1 flex items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold text-gray-900 dark:text-white">
-          {t.hotwords} <span className="ml-1 text-xs font-normal text-gray-400">{t.hotwordsLoaded(list.words.length)}</span>
+        <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+          {t.hotwords} <span className="ml-1 text-xs font-normal text-slate-400">{t.hotwordsLoaded(list.words.length)}</span>
         </h3>
         <div className="flex flex-shrink-0 items-center gap-1.5 whitespace-nowrap">
           <Button variant="secondary" size="sm" className="gap-1" onClick={() => fileRef.current?.click()}>
@@ -130,7 +129,7 @@ export function HotwordEditor({ correctionOn }: { correctionOn: boolean }): JSX.
           </Button>
         </div>
       </div>
-      <p className="mb-3 text-xs text-gray-500 dark:text-gray-400">{t.hotwordsDesc}</p>
+      <p className="mb-3 text-xs text-slate-500 dark:text-slate-400">{t.hotwordsDesc}</p>
       <input
         ref={fileRef}
         type="file"
@@ -152,7 +151,7 @@ export function HotwordEditor({ correctionOn }: { correctionOn: boolean }): JSX.
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && void add()}
             placeholder={t.hotwordsAddPlaceholder}
-            className={`${input} px-3`}
+            className={input}
           />
           <Button variant="secondary" size="sm" className="flex-shrink-0 gap-1 whitespace-nowrap" disabled={!draft.trim()} onClick={() => void add()}>
             <PlusIcon className="h-3.5 w-3.5" />
@@ -160,19 +159,19 @@ export function HotwordEditor({ correctionOn }: { correctionOn: boolean }): JSX.
           </Button>
         </div>
         <div className="relative w-40">
-          <SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-gray-400" />
-          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t.hotwordsSearch} className={`${input} pl-8 pr-2`} />
+          <SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t.hotwordsSearch} className={`${input} !pl-8 !pr-2`} />
         </div>
       </div>
 
       {notice && (
-        <p className={`mb-2 text-xs ${notice.error ? "text-red-600 dark:text-red-400" : "text-gray-500 dark:text-gray-400"}`}>{notice.text}</p>
+        <p className={`mb-2 text-xs ${notice.error ? "text-red-600 dark:text-red-400" : "text-slate-500 dark:text-slate-400"}`}>{notice.text}</p>
       )}
 
       {shown.length ? (
         <ul
           aria-label={t.hotwords}
-          className="flex max-h-56 flex-wrap content-start gap-1.5 overflow-y-auto rounded-xl border border-black/[0.06] bg-black/[0.02] p-2 dark:border-white/[0.06] dark:bg-white/[0.03]"
+          className="glass-field flex max-h-56 flex-wrap content-start gap-1.5 overflow-y-auto rounded-2xl p-2"
         >
           {shown.map((word) => (
             <li
@@ -180,8 +179,8 @@ export function HotwordEditor({ correctionOn }: { correctionOn: boolean }): JSX.
               title={unused.has(word) ? t.hotwordUnused : undefined}
               className={`group inline-flex items-center gap-0.5 rounded-lg border py-0.5 pl-2 pr-0.5 text-xs ${
                 unused.has(word)
-                  ? "border-dashed border-amber-500/40 text-gray-400 dark:text-gray-500"
-                  : "border-black/[0.08] bg-white text-gray-800 dark:border-white/[0.1] dark:bg-zinc-800 dark:text-gray-200"
+                  ? "border-dashed border-amber-500/40 text-slate-400 dark:text-slate-500"
+                  : "border-transparent bg-[color:var(--card-solid)] text-slate-800 shadow-[0_1px_2px_rgba(15,23,34,0.07)] dark:bg-white/[0.08] dark:text-slate-200"
               }`}
             >
               {word}
@@ -190,7 +189,7 @@ export function HotwordEditor({ correctionOn }: { correctionOn: boolean }): JSX.
                 aria-label={`${t.remove} ${word}`}
                 title={t.remove}
                 onClick={() => void apply(() => removeHotword(word))}
-                className="rounded p-0.5 text-gray-400 hover:bg-black/[0.06] hover:text-red-600 dark:hover:bg-white/[0.08]"
+                className="rounded-md p-0.5 text-slate-400 transition-colors duration-press ease-fluid hover:bg-black/[0.06] hover:text-red-600 dark:hover:bg-white/[0.08]"
               >
                 <XIcon className="h-3 w-3" />
               </button>
@@ -198,12 +197,12 @@ export function HotwordEditor({ correctionOn }: { correctionOn: boolean }): JSX.
           ))}
         </ul>
       ) : (
-        <p className="rounded-xl border border-dashed border-black/[0.1] p-4 text-center text-xs text-gray-400 dark:border-white/[0.1]">
+        <p className="rounded-2xl border border-dashed border-[color:var(--divider)] p-4 text-center text-xs text-slate-400">
           {list.words.length ? t.hotwordsNoMatch : t.hotwordsEmpty}
         </p>
       )}
 
-      <p className="mt-2 text-xs text-gray-400">{t.hotwordsFormatHint}</p>
+      <p className="mt-2 text-xs text-slate-400">{t.hotwordsFormatHint}</p>
       {list.in_prompt < list.words.length && (
         <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">{t.hotwordsOverBudget(list.in_prompt)}</p>
       )}

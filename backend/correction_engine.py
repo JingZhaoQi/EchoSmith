@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import threading
+import time
+from dataclasses import dataclass
 from typing import Callable
 
 MAX_PRECEDING_CHARS = 500
@@ -31,6 +33,12 @@ SYSTEM_PROMPT = (
 CORRECTION_MAX_TOKENS = 16384
 CORRECTION_TEMPERATURE = 0.1
 REQUEST_TIMEOUT_S = 180.0
+TEST_TIMEOUT_S = 30.0
+# A short line with typical ASR slips: a working model answers with the fixed sentence.
+TEST_SEGMENT = "我们今天来读约翰福因第三张"
+ERROR_DETAIL_CHARS = 500
+# Endpoint suffixes people paste into "Base URL"; the engine appends its own.
+ENDPOINT_SUFFIXES = ("/chat/completions", "/v1/messages")
 PROVIDER_BASE_URLS = {
     "openai": "https://api.openai.com/v1",
     "deepseek": "https://api.deepseek.com/v1",
@@ -76,6 +84,63 @@ class _Stopped(Exception):
     pass
 
 
+class ApiError(Exception):
+    """The API answered with an HTTP error; detail is the start of its response body."""
+
+    def __init__(self, status: int, detail: str) -> None:
+        super().__init__(f"HTTP {status}: {detail}")
+        self.status = status
+        self.detail = detail
+
+
+@dataclass
+class ConnectionTest:
+    """Outcome of one real correction request made to check the settings."""
+
+    ok: bool
+    # ok | no_key | no_base_url | no_model | bad_url | http | timeout | network
+    #    | protocol (answer is not an SSE chat stream) | reasoning_only | empty | truncated
+    kind: str
+    latency_ms: int = 0
+    input: str = TEST_SEGMENT
+    reply: str = ""
+    status: int | None = None
+    detail: str = ""
+    url: str = ""
+
+
+@dataclass
+class _Streamed:
+    text: str = ""
+    reason: str | None = None
+    stray: str = (
+        ""  # start of any body that is not SSE data (HTML page, plain JSON error)
+    )
+    thought: bool = False  # the model streamed reasoning
+
+
+SSE_FIELDS = ("event:", "id:", "retry:", ":")
+
+
+def _describe(exc: Exception) -> str:
+    return f"{type(exc).__name__}: {exc}"
+
+
+def _has_reasoning(event: dict) -> bool:
+    if event.get("type") == "content_block_delta":  # Anthropic extended thinking
+        return event.get("delta", {}).get("type") == "thinking_delta"
+    choices = event.get("choices") or []
+    delta = (choices[0].get("delta") or {}) if choices else {}
+    return bool(delta.get("reasoning_content") or delta.get("reasoning"))
+
+
+def normalize_base_url(url: str) -> str:
+    url = url.strip().rstrip("/")
+    for suffix in ENDPOINT_SUFFIXES:
+        url = url.removesuffix(suffix)
+    return url
+
+
 class CorrectionEngine:
     def __init__(
         self,
@@ -92,7 +157,7 @@ class CorrectionEngine:
         self._api_provider = api_provider
         self._api_key = api_key
         self._api_model = api_model
-        self._api_base_url = api_base_url.rstrip("/")
+        self._api_base_url = normalize_base_url(api_base_url)
         self._on_api_call = on_api_call
         self._callback_lock = threading.Lock()
 
@@ -120,7 +185,8 @@ class CorrectionEngine:
         prompt = build_correction_prompt(segments, preceding_text, self._hot_words)
         url, headers, body = self._request(prompt)
         try:
-            text, reason = self._stream(url, headers, body, on_delta, should_stop)
+            streamed = self._stream(url, headers, body, on_delta, should_stop)
+            text, reason = streamed.text, streamed.reason
         except _Stopped:
             return ""
         except (
@@ -136,6 +202,70 @@ class CorrectionEngine:
             )
         self._record(len(segments), failed)
         return "" if failed else text.strip()
+
+    def test_connection(self) -> ConnectionTest:
+        """Send one short correction with the current settings and report what happened."""
+        precheck = self._missing_setting()
+        if precheck:
+            return ConnectionTest(ok=False, kind=precheck)
+        import httpx
+
+        url, headers, body = self._request(build_correction_prompt([TEST_SEGMENT]))
+        started = time.perf_counter()
+        try:
+            streamed = self._stream(url, headers, body, None, None, TEST_TIMEOUT_S)
+        except ApiError as exc:
+            return ConnectionTest(
+                ok=False, kind="http", status=exc.status, detail=exc.detail, url=url
+            )
+        except httpx.TimeoutException as exc:
+            return ConnectionTest(
+                ok=False, kind="timeout", detail=_describe(exc), url=url
+            )
+        except ValueError as exc:  # a data: line that is not JSON
+            return ConnectionTest(
+                ok=False, kind="protocol", detail=_describe(exc), url=url
+            )
+        except (
+            Exception
+        ) as exc:  # noqa: BLE001 - any transport failure is reported as-is
+            return ConnectionTest(
+                ok=False, kind="network", detail=_describe(exc), url=url
+            )
+        latency_ms = round((time.perf_counter() - started) * 1000)
+        text = streamed.text.strip()
+        if streamed.reason in TRUNCATED_REASONS:
+            kind = "truncated"
+        elif text:
+            kind = "ok"
+        elif streamed.stray:
+            kind = "protocol"
+        elif streamed.thought:
+            kind = "reasoning_only"
+        else:
+            kind = "empty"
+        return ConnectionTest(
+            ok=kind == "ok",
+            kind=kind,
+            latency_ms=latency_ms,
+            reply=text[:200],
+            detail=streamed.stray,
+            url=url,
+        )
+
+    def _missing_setting(self) -> str:
+        """What must be filled in before a request can mean anything ("" when nothing)."""
+        if not self._api_key:
+            return "no_key"
+        if self._api_provider == "custom" and not self._api_base_url:
+            return "no_base_url"  # without it the request would silently go to OpenAI
+        if self._api_base_url and not self._api_base_url.startswith(
+            ("http://", "https://")
+        ):
+            return "bad_url"
+        if not self._api_model.strip():
+            return "no_model"
+        return ""
 
     def _record(self, num_segments: int, failed: bool) -> None:
         if self._on_api_call:
@@ -187,11 +317,12 @@ class CorrectionEngine:
         body: dict,
         on_delta: Callable[[str], None] | None,
         should_stop: Callable[[], bool] | None,
-    ) -> tuple[str, str | None]:
-        """POST a streaming request; returns (text, finish_reason). Retries once without `thinking` if rejected."""
+        timeout: float = REQUEST_TIMEOUT_S,
+    ) -> _Streamed:
+        """POST a streaming request. Retries once without `thinking` if rejected."""
         import httpx
 
-        with httpx.Client(timeout=REQUEST_TIMEOUT_S) as client:
+        with httpx.Client(timeout=timeout) as client:
             with client.stream("POST", url, json=body, headers=headers) as resp:
                 if resp.status_code == 400 and "thinking" in body:
                     resp.read()
@@ -199,23 +330,37 @@ class CorrectionEngine:
                         "[CORRECTION] 服务不支持 thinking 参数，去掉后重试", flush=True
                     )
                     retry = {k: v for k, v in body.items() if k != "thinking"}
-                    return self._stream(url, headers, retry, on_delta, should_stop)
-                resp.raise_for_status()
-                text, reason = "", None
+                    return self._stream(
+                        url, headers, retry, on_delta, should_stop, timeout
+                    )
+                if not resp.is_success:  # 3xx too: redirects are not followed
+                    resp.read()
+                    detail = resp.text[:ERROR_DETAIL_CHARS]
+                    if resp.is_redirect:
+                        detail = f"Location: {resp.headers.get('location', '')}"
+                    raise ApiError(resp.status_code, detail)
+                out = _Streamed()
                 for line in resp.iter_lines():
                     if should_stop and should_stop():
                         raise _Stopped
                     if not line.startswith("data:"):
+                        if line.strip() and not line.startswith(SSE_FIELDS):
+                            out.stray = (out.stray + line.strip() + " ")[
+                                :ERROR_DETAIL_CHARS
+                            ]
                         continue
                     payload = line[5:].strip()
                     if payload == "[DONE]":
                         break
-                    piece, reason = self._parse_event(json.loads(payload), reason)
+                    event = json.loads(payload)
+                    piece, out.reason = self._parse_event(event, out.reason)
+                    out.thought = out.thought or _has_reasoning(event)
                     if piece:
-                        text += piece
+                        out.text += piece
                         if on_delta:
-                            on_delta(text)
-                return text, reason
+                            on_delta(out.text)
+                out.stray = out.stray.strip()
+                return out
 
     def _parse_event(self, event: dict, reason: str | None) -> tuple[str, str | None]:
         if self._api_provider == "anthropic":

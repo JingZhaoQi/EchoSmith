@@ -10,6 +10,7 @@ import {
   XCircleIcon,
   XIcon,
 } from "lucide-react";
+import { motion } from "framer-motion";
 
 import { Button } from "./ui/button";
 import { pauseTask, resumeTask, type TaskSnapshot, type TaskStatus } from "../lib/api";
@@ -62,7 +63,12 @@ export function TaskRow({ name, task, note, error, isUrl, onRemove }: TaskRowPro
   };
 
   return (
-    <li
+    <motion.li
+      initial={{ opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      // a leaving row takes no more clicks
+      exit={{ opacity: 0, scale: 0.97, pointerEvents: "none", transition: { duration: 0.15 } }}
+      transition={{ duration: 0.21, ease: [0.22, 1, 0.36, 1] }}
       role={task ? "button" : undefined}
       tabIndex={task ? 0 : undefined}
       aria-current={active ? "true" : undefined}
@@ -73,10 +79,10 @@ export function TaskRow({ name, task, note, error, isUrl, onRemove }: TaskRowPro
           selectTask(task.id);
         }
       }}
-      className={`rounded-2xl border px-3 py-2 text-sm transition-colors ${task ? "cursor-pointer" : ""} ${
+      className={`r-inner border px-3 py-2 text-sm transition-colors duration-base ease-fluid ${task ? "cursor-pointer" : ""} ${
         active
           ? "border-sky-500/40 bg-sky-500/10 dark:border-sky-400/30 dark:bg-sky-400/10"
-          : "glass-field hover:bg-white/70 dark:hover:bg-white/[0.08]"
+          : "border-transparent glass-field hover:bg-[color:var(--inner-tint-hover)]"
       }`}
     >
       <div className="flex items-center gap-2">
@@ -118,7 +124,7 @@ export function TaskRow({ name, task, note, error, isUrl, onRemove }: TaskRowPro
         <span className="flex-shrink-0">{note ?? (task ? taskStatusLabel(task, t, locale) : t.status.queued)}</span>
         {task?.status === "running" && (
           <div className="h-1 flex-1 overflow-hidden rounded-full bg-slate-900/10 dark:bg-white/10">
-            <div className="h-full rounded-full bg-sky-500 transition-all dark:bg-sky-400" style={{ width: `${progress}%` }} />
+            <div className="h-full rounded-full bg-sky-500 transition-[width] duration-300 ease-fluid dark:bg-sky-400" style={{ width: `${progress}%` }} />
           </div>
         )}
       </div>
@@ -127,6 +133,6 @@ export function TaskRow({ name, task, note, error, isUrl, onRemove }: TaskRowPro
           {error}
         </p>
       )}
-    </li>
+    </motion.li>
   );
 }

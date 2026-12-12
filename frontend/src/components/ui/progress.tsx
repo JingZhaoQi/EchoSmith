@@ -22,7 +22,7 @@ export function Progress({ value = 0, variant = "default", animated = false, cla
     <div className={cn("h-2 w-full rounded-full bg-black/[0.08] dark:bg-white/[0.08] overflow-hidden", className)}>
       <div
         className={cn(
-          "h-2 rounded-full transition-all duration-500",
+          "h-2 rounded-full transition-[width,background-color] duration-300 ease-fluid",
           barColors[variant],
           animated && "progress-striped"
         )}

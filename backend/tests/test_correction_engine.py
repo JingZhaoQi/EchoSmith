@@ -6,8 +6,10 @@ from unittest.mock import MagicMock
 
 from correction_engine import (
     SYSTEM_PROMPT,
+    TEST_SEGMENT,
     CorrectionEngine,
     build_correction_prompt,
+    normalize_base_url,
 )
 
 
@@ -75,6 +77,9 @@ class _SSEServer:
         reject_thinking: bool = False,
         delay: float = 0.0,
         anthropic: bool = False,
+        status: int = 200,
+        raw_body: bytes | None = None,
+        reasoning: bool = False,
     ) -> None:
         import json
         import threading
@@ -90,6 +95,19 @@ class _SSEServer:
                 server.requests.append(
                     {"path": self.path, "body": body, "headers": dict(self.headers)}
                 )
+                if status != 200:
+                    self.send_response(status)
+                    if 300 <= status < 400:
+                        self.send_header("Location", "https://moved.example/v1")
+                    self.end_headers()
+                    self.wfile.write(b'{"error": {"message": "Invalid API key"}}')
+                    return
+                if raw_body is not None:
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html")
+                    self.end_headers()
+                    self.wfile.write(raw_body)
+                    return
                 if reject_thinking and "thinking" in body:
                     self.send_response(400)
                     self.end_headers()
@@ -105,9 +123,10 @@ class _SSEServer:
                             "delta": {"type": "text_delta", "text": piece},
                         }
                     else:
+                        field = "reasoning_content" if reasoning else "content"
                         event = {
                             "choices": [
-                                {"delta": {"content": piece}, "finish_reason": None}
+                                {"delta": {field: piece}, "finish_reason": None}
                             ]
                         }
                     try:
@@ -269,3 +288,133 @@ class TestHotwordBudget:
         assert sum(len(w) for w in kept) <= HOTWORD_PROMPT_CHARS
         assert len(kept) < len(words)
         assert hotwords_in_budget(["甲", "乙"]) == ["甲", "乙"]
+
+
+class TestConnectionTest:
+    def test_ok_reports_reply_and_endpoint(self) -> None:
+        server = _SSEServer(["我们今天来读约翰福音第三章。"])
+        try:
+            result = _engine(server).test_connection()
+        finally:
+            server.close()
+        assert result.ok and result.kind == "ok"
+        assert result.reply == "我们今天来读约翰福音第三章。"
+        assert result.url.endswith("/v1/chat/completions")
+        assert TEST_SEGMENT in server.requests[0]["body"]["messages"][1]["content"]
+
+    def test_http_error_keeps_status_and_body(self) -> None:
+        server = _SSEServer([], status=401)
+        try:
+            result = _engine(server).test_connection()
+        finally:
+            server.close()
+        assert not result.ok and result.kind == "http"
+        assert result.status == 401 and "Invalid API key" in result.detail
+
+    def test_unreachable_host_is_network_error(self) -> None:
+        engine = CorrectionEngine(
+            mode="cloud_api", api_key="k", api_base_url="http://127.0.0.1:9/v1"
+        )
+        result = engine.test_connection()
+        assert not result.ok and result.kind == "network" and result.detail
+
+    def test_missing_key(self) -> None:
+        assert CorrectionEngine(mode="cloud_api").test_connection().kind == "no_key"
+
+    def test_custom_without_base_url_is_not_sent_to_openai(self) -> None:
+        engine = CorrectionEngine(
+            mode="cloud_api", api_provider="custom", api_key="k", api_model="m"
+        )
+        assert engine.test_connection().kind == "no_base_url"
+
+    def test_missing_model_and_scheme(self) -> None:
+        no_model = CorrectionEngine(
+            mode="cloud_api",
+            api_provider="custom",
+            api_key="k",
+            api_model=" ",
+            api_base_url="https://x/v1",
+        )
+        assert no_model.test_connection().kind == "no_model"
+        no_scheme = CorrectionEngine(
+            mode="cloud_api",
+            api_provider="custom",
+            api_key="k",
+            api_model="m",
+            api_base_url="api.x.com/v1",
+        )
+        assert no_scheme.test_connection().kind == "bad_url"
+
+    def test_redirect_is_an_http_error_with_location(self) -> None:
+        server = _SSEServer([], status=301)
+        try:
+            result = _engine(server).test_connection()
+        finally:
+            server.close()
+        assert result.kind == "http" and result.status == 301
+        assert "moved.example" in result.detail
+
+    def test_html_page_is_protocol_error(self) -> None:
+        server = _SSEServer([], raw_body=b"<html><body>Welcome to nginx</body></html>")
+        try:
+            result = _engine(server).test_connection()
+        finally:
+            server.close()
+        assert result.kind == "protocol" and "nginx" in result.detail
+
+    def test_reasoning_only_reply(self) -> None:
+        server = _SSEServer(["想一想"], reasoning=True)
+        try:
+            result = _engine(server).test_connection()
+        finally:
+            server.close()
+        assert result.kind == "reasoning_only"
+
+    def test_slow_server_is_timeout(self, monkeypatch) -> None:
+        import correction_engine
+
+        monkeypatch.setattr(correction_engine, "TEST_TIMEOUT_S", 0.2)
+        server = _SSEServer(["慢"] * 3, delay=0.6)
+        try:
+            result = _engine(server).test_connection()
+        finally:
+            server.close()
+        assert result.kind == "timeout"
+
+    def test_ok_echoes_the_test_sentence(self) -> None:
+        server = _SSEServer(["好。"])
+        try:
+            result = _engine(server).test_connection()
+        finally:
+            server.close()
+        assert result.input == TEST_SEGMENT
+
+    def test_truncated_reply_is_not_ok(self) -> None:
+        server = _SSEServer(["半"], finish="length")
+        try:
+            result = _engine(server).test_connection()
+        finally:
+            server.close()
+        assert not result.ok and result.kind == "truncated"
+
+    def test_test_does_not_count_as_usage(self) -> None:
+        server = _SSEServer(["好。"])
+        on_api_call = MagicMock()
+        try:
+            _engine(server, on_api_call=on_api_call).test_connection()
+        finally:
+            server.close()
+        on_api_call.assert_not_called()
+
+
+class TestNormalizeBaseUrl:
+    def test_pasted_full_endpoint_is_trimmed(self) -> None:
+        assert (
+            normalize_base_url("https://api.x.com/v1/chat/completions/")
+            == "https://api.x.com/v1"
+        )
+        assert (
+            normalize_base_url(" https://api.anthropic.com/v1/messages ")
+            == "https://api.anthropic.com"
+        )
+        assert normalize_base_url("https://api.x.com/v1/") == "https://api.x.com/v1"

@@ -5,6 +5,7 @@ import { CheckIcon, CopyIcon } from "lucide-react";
 import { Button } from "./ui/button";
 import { Card } from "./ui/card";
 import { Progress } from "./ui/progress";
+import { IconSwap } from "./ui/icon-swap";
 import { useT } from "../lib/i18n";
 
 export type Tone = "default" | "success" | "error";
@@ -25,12 +26,14 @@ interface TranscriptPanelProps {
   resetKey: string;
   /** extra header buttons (e.g. close / show the other panel) */
   actions?: ReactNode;
+  /** the panel holding the final result: the one tinted panel on screen */
+  hero?: boolean;
 }
 
 const STICK_PX = 40;
 
 export function TranscriptPanel(props: TranscriptPanelProps): JSX.Element {
-  const { icon, title, subtitle, status, tone, progress, text, emptyText, live, resetKey, actions } = props;
+  const { icon, title, subtitle, status, tone, progress, text, emptyText, live, resetKey, actions, hero } = props;
   const t = useT();
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const stick = useRef(live);
@@ -62,8 +65,8 @@ export function TranscriptPanel(props: TranscriptPanelProps): JSX.Element {
   const percent = progress === null ? null : Math.round(Math.min(1, Math.max(0, progress)) * 100);
 
   return (
-    <Card className="flex h-full min-h-0 flex-col gap-3 !space-y-0">
-      <div className="flex items-center justify-between gap-2">
+    <Card hero={hero} className="flex h-full min-h-0 flex-col gap-3 !space-y-0">
+      <div className="flex items-center justify-between gap-2 px-2 pt-1">
         <div className="flex min-w-0 items-center gap-2">
           {icon}
           <div className="min-w-0">
@@ -83,13 +86,15 @@ export function TranscriptPanel(props: TranscriptPanelProps): JSX.Element {
             title={copied ? t.copied : t.copy}
             aria-label={copied ? t.copied : t.copy}
           >
-            {copied ? <CheckIcon className="h-4 w-4" /> : <CopyIcon className="h-4 w-4" />}
+            <IconSwap id={copied ? "copied" : "copy"}>
+              {copied ? <CheckIcon className="h-4 w-4 text-emerald-600 dark:text-emerald-400" /> : <CopyIcon className="h-4 w-4" />}
+            </IconSwap>
           </Button>
         </div>
       </div>
 
       {percent !== null && (
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 px-2">
           <Progress
             value={percent}
             variant={tone === "error" ? "error" : percent >= 100 ? "success" : "default"}
@@ -108,13 +113,15 @@ export function TranscriptPanel(props: TranscriptPanelProps): JSX.Element {
           const el = e.currentTarget;
           stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < STICK_PX;
         }}
-        className="glass-field min-h-[120px] flex-1 overflow-y-auto whitespace-pre-wrap rounded-2xl p-4 text-[15px] leading-7 text-slate-800 dark:text-slate-100"
+        className="glass-field r-inner min-h-[120px] flex-1 select-text overflow-y-auto whitespace-pre-wrap p-4 text-[15px] leading-7 text-slate-800 dark:text-slate-100"
       >
-        {text || (
-          <div className="flex h-full items-center justify-center px-4 text-center text-xs leading-5 text-slate-500 dark:text-slate-400">
-            {emptyText}
-          </div>
-        )}
+        <div key={resetKey} className="h-full animate-content-in">
+          {text || (
+            <div className="flex h-full items-center justify-center px-4 text-center text-xs leading-5 text-slate-500 dark:text-slate-400">
+              {emptyText}
+            </div>
+          )}
+        </div>
       </div>
     </Card>
   );

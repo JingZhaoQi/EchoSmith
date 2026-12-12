@@ -76,7 +76,7 @@ export function TaskView({ task, correctionOn, correctionActive }: TaskViewProps
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-4">
-      <header className="liquid-panel flex flex-wrap items-center gap-3 px-5 py-3">
+      <header className="liquid-panel flex flex-wrap items-center gap-3 !rounded-[24px] px-5 py-3">
         <div className="flex min-w-0 flex-1 items-center gap-2">
           {task?.source.type === "url" ? (
             <GlobeIcon className="h-4 w-4 flex-shrink-0 text-slate-500" />
@@ -108,7 +108,7 @@ export function TaskView({ task, correctionOn, correctionActive }: TaskViewProps
           <span className="text-xs text-slate-500 dark:text-slate-400" title={t.defaultSaveHint}>
             {t.defaultSave}
           </span>
-          <div className="flex items-center gap-1.5" role="group" aria-label={t.defaultSave}>
+          <div className="lg-track flex items-center gap-0.5 rounded-xl p-0.5" role="group" aria-label={t.defaultSave}>
             {EXPORT_FORMATS.map((format) => {
               const lit = formats.includes(format);
               return (
@@ -118,13 +118,13 @@ export function TaskView({ task, correctionOn, correctionActive }: TaskViewProps
                   aria-pressed={lit}
                   title={lit && formats.length === 1 ? t.keepOneFormat : t.defaultSaveHint}
                   onClick={() => handleToggle(format)}
-                  className={`inline-flex h-8 items-center gap-1.5 rounded-xl px-3 text-sm font-medium transition-all ${
+                  className={`inline-flex h-7 items-center gap-1 rounded-[10px] px-2.5 text-[13px] font-medium transition-[background-color,color,box-shadow] duration-base ease-fluid ${
                     lit
-                      ? "bg-slate-950 text-white shadow-sm dark:bg-white dark:text-slate-950"
-                      : "glass-field text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100"
+                      ? "lg-rim lg-thumb text-slate-900 dark:text-white"
+                      : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100"
                   }`}
                 >
-                  {lit && <CheckIcon className="h-3.5 w-3.5" />}
+                  {lit && <CheckIcon className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />}
                   {FORMAT_LABEL[format]}
                 </button>
               );
@@ -144,7 +144,7 @@ export function TaskView({ task, correctionOn, correctionActive }: TaskViewProps
       </header>
 
       {task?.error && (
-        <div className="rounded-2xl border border-red-500/15 bg-red-500/10 px-4 py-2 text-sm text-red-700 dark:text-red-200">
+        <div className="r-inner border border-red-500/15 bg-red-500/10 px-4 py-2 text-sm text-red-700 dark:text-red-200">
           {task.error}
         </div>
       )}
@@ -162,6 +162,7 @@ export function TaskView({ task, correctionOn, correctionActive }: TaskViewProps
             emptyText={!task ? t.selectOrCreateTask : running ? t.rawEmptyWithTask : ""}
             live={running}
             resetKey={task?.id ?? ""}
+            hero={!showCorrection}
           />
         </div>
         {showCorrection && (
@@ -178,7 +179,7 @@ export function TaskView({ task, correctionOn, correctionActive }: TaskViewProps
             />
             <div className="min-h-0 min-w-0 flex-1">
               <TranscriptPanel
-                icon={<SparklesIcon className={`h-4 w-4 flex-shrink-0 ${corrected ? "text-teal-600 dark:text-teal-300" : "text-slate-400"}`} />}
+                icon={<SparklesIcon className={`h-4 w-4 flex-shrink-0 ${corrected ? "text-sky-600 dark:text-sky-400" : "text-slate-400"}`} />}
                 title={t.correctedTitle}
                 subtitle={corrected ? t.correctedSubtitleOn : t.correctedSubtitleOff}
                 status={task ? correctedStatus(task, t) : corrected ? t.waitingTask : t.notEnabled}
@@ -198,6 +199,7 @@ export function TaskView({ task, correctionOn, correctionActive }: TaskViewProps
                 }
                 live={running}
                 resetKey={task?.id ?? ""}
+                hero
               />
             </div>
           </>
