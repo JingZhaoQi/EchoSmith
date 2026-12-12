@@ -1,5 +1,6 @@
 // Settings drawer: every change is saved right away (text fields after a short pause or on leaving the field).
 import { useCallback, useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   CheckIcon,
   XIcon,
@@ -8,15 +9,20 @@ import {
   SunIcon,
   MoonIcon,
   MonitorIcon,
+  PlugZapIcon,
+  AlertTriangleIcon,
 } from "lucide-react";
 
 import { HotwordEditor } from "./HotwordEditor";
+import { Button } from "./ui/button";
 import {
   fetchSettings,
   updateSettings,
   resetApiUsage,
+  testCorrection,
   errorMessage,
   type CorrectionConfig,
+  type CorrectionTestResult,
   type ApiUsageStats,
 } from "../lib/api";
 import { useLocaleStore, useT } from "../lib/i18n";
@@ -40,6 +46,7 @@ type CorrectionMode = "none" | "cloud_api";
 type ApiProvider = CorrectionConfig["api_provider"];
 
 const TYPING_SAVE_DELAY_MS = 600;
+const FLUID = [0.22, 1, 0.36, 1] as const;
 type SaveState = "idle" | "saving" | "saved";
 
 const PROVIDER_DEFAULTS: Record<ApiProvider, { model: string; baseUrl: string }> = {
@@ -69,6 +76,11 @@ export function SettingsPanel({
   const [apiBaseUrl, setApiBaseUrl] = useState("");
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [usage, setUsage] = useState<ApiUsageStats>({ total_calls: 0, total_segments: 0, failed_calls: 0 });
+  // null: not run (or settings changed since); "running"; or the last result
+  const [test, setTest] = useState<CorrectionTestResult | "running" | null>(null);
+  const testRun = useRef(0); // bumped by every edit, so a result for older settings is dropped
+  const savesDone = useRef<Promise<boolean>>(Promise.resolve(true));
+  const [confirmClearKey, setConfirmClearKey] = useState(false);
   const pending = useRef<Partial<CorrectionConfig>>({}); // typed edits not yet saved
   const typingTimer = useRef<ReturnType<typeof setTimeout>>();
   const savedTimer = useRef<ReturnType<typeof setTimeout>>();
@@ -95,7 +107,7 @@ export function SettingsPanel({
 
   /** Send only the changed fields; the server echoes the full settings back. */
   const save = useCallback(
-    async (changes: Partial<CorrectionConfig>) => {
+    async (changes: Partial<CorrectionConfig>): Promise<boolean> => {
       setSaveState("saving");
       setError(null);
       try {
@@ -108,23 +120,29 @@ export function SettingsPanel({
         setSaveState("saved");
         clearTimeout(savedTimer.current);
         savedTimer.current = setTimeout(() => setSaveState("idle"), 1500);
+        return true;
       } catch (err) {
         setSaveState("idle");
         setError(errorMessage(err));
+        return false;
       }
     },
     [onSaved]
   );
 
-  /** Save typed edits now (pause in typing, leaving a field, closing the panel). */
-  const flush = useCallback(async () => {
+  /** Save typed edits now (pause in typing, leaving a field, closing the panel).
+   *  Saves run one after another; resolves when every save so far has finished, with the last one's success. */
+  const flush = useCallback((): Promise<boolean> => {
     clearTimeout(typingTimer.current);
     const changes = pending.current;
     pending.current = {};
-    if (Object.keys(changes).length) await save(changes);
+    if (Object.keys(changes).length) savesDone.current = savesDone.current.then(() => save(changes));
+    return savesDone.current;
   }, [save]);
 
   const edit = (changes: Partial<CorrectionConfig>, immediate = false) => {
+    testRun.current += 1; // a result describes the settings it was run with
+    setTest(null);
     pending.current = { ...pending.current, ...changes };
     clearTimeout(typingTimer.current);
     if (immediate) void flush();
@@ -136,6 +154,8 @@ export function SettingsPanel({
     if (!key) return;
     setApiKey("");
     edit({ api_key: key }, true);
+    // a key that failed to save goes back into the field rather than vanishing (it is never shown again)
+    void savesDone.current.then((ok) => !ok && setApiKey((typed) => typed || key));
   };
 
   const close = useCallback(() => {
@@ -146,7 +166,8 @@ export function SettingsPanel({
   }, [apiKey, flush, onClose]);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
+    // Esc while composing with an input method cancels the composition, not the drawer
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !e.isComposing && close();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [close]);
@@ -161,6 +182,41 @@ export function SettingsPanel({
     edit({ api_provider: newProvider, api_model: model, api_base_url: baseUrl }, true);
   };
 
+  /** Save what was typed, then make one real correction request with it. */
+  const runTest = async () => {
+    const run = testRun.current;
+    const key = apiKey.trim();
+    if (key) {
+      setApiKey("");
+      pending.current = { ...pending.current, api_key: key };
+    }
+    setTest("running");
+    if (!(await flush())) {
+      // the save error is shown at the top; never test settings that were not stored
+      if (key) setApiKey(key);
+      if (run === testRun.current) setTest(null);
+      return;
+    }
+    let result: CorrectionTestResult;
+    try {
+      result = await testCorrection();
+    } catch (err) {
+      result = { ok: false, kind: "local", latency_ms: 0, input: "", reply: "", status: null, detail: errorMessage(err), url: "" };
+    }
+    if (run === testRun.current) setTest(result);
+  };
+
+  const clearKey = () => {
+    if (!confirmClearKey) {
+      setConfirmClearKey(true);
+      setTimeout(() => setConfirmClearKey(false), 3000);
+      return;
+    }
+    setConfirmClearKey(false);
+    setApiKey("");
+    edit({ api_key: "" }, true);
+  };
+
   const handleResetUsage = async () => {
     try {
       const result = await resetApiUsage();
@@ -170,17 +226,40 @@ export function SettingsPanel({
     }
   };
 
+  // what still stops correction from working, as the status bar says it (null: nothing)
+  const missing = !apiKeySet
+    ? t.needApiKey
+    : provider === "custom" && (!apiBaseUrl.trim() || !apiModel.trim())
+      ? t.needCustomFields
+      : null;
+
   return (
     <div className="fixed inset-0 z-[100] flex justify-end">
-      <div className="absolute inset-0 bg-black/20 backdrop-blur-sm" onClick={close} />
+      <motion.div
+        className="absolute inset-0 bg-slate-900/15 dark:bg-black/30"
+        onClick={close}
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={{ duration: 0.21, ease: FLUID }}
+      />
 
-      <div role="dialog" aria-modal="true" aria-label={t.settings} className="relative w-full max-w-2xl bg-white dark:bg-zinc-900 border-l border-black/[0.08] dark:border-white/[0.08] shadow-2xl overflow-y-auto animate-slide-in-right">
-        <div className="sticky top-0 z-10 flex items-center justify-between px-6 py-4 border-b border-black/[0.08] dark:border-white/[0.08] bg-white/90 dark:bg-zinc-900/90 backdrop-blur-xl">
+      <motion.div
+        role="dialog"
+        aria-modal="true"
+        aria-label={t.settings}
+        className="glass-sheet grainy relative w-full max-w-2xl overflow-y-auto"
+        initial={{ x: 32, opacity: 0 }}
+        animate={{ x: 0, opacity: 1 }}
+        exit={{ x: 32, opacity: 0 }}
+        transition={{ duration: 0.21, ease: FLUID }}
+      >
+        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-[color:var(--divider)] bg-[color:var(--acrylic-solid)] px-6 py-4">
           <div className="flex items-center gap-3">
-            <h2 className="text-base font-semibold text-gray-900 dark:text-white">{t.settings}</h2>
+            <h2 className="text-base font-semibold text-slate-900 dark:text-white">{t.settings}</h2>
             <span aria-live="polite" className="flex items-center gap-1 text-xs">
               {saveState === "saving" && (
-                <span className="flex items-center gap-1 text-gray-400">
+                <span className="flex items-center gap-1 text-slate-400">
                   <LoaderIcon className="h-3 w-3 animate-spin" />
                   {t.saving}
                 </span>
@@ -198,7 +277,7 @@ export function SettingsPanel({
             onClick={close}
             aria-label={t.close}
             title={t.close}
-            className="p-1.5 rounded-lg hover:bg-black/[0.06] dark:hover:bg-white/[0.06] transition-colors"
+            className="rounded-lg p-1.5 transition-colors duration-press ease-fluid hover:bg-black/[0.06] dark:hover:bg-white/[0.08]"
           >
             <XIcon className="h-4 w-4" />
           </button>
@@ -206,24 +285,22 @@ export function SettingsPanel({
 
         <div className="px-6 py-5 space-y-6">
           {/* Status bar */}
-          <div className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm ${
-            mode === "cloud_api" && apiKeySet
-              ? "bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
-              : mode === "cloud_api" && !apiKeySet
-                ? "bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400"
-                : "bg-gray-50 dark:bg-white/[0.04] text-gray-500 dark:text-gray-400"
+          <div className={`flex items-center gap-2 rounded-xl px-3 py-2 text-sm transition-colors duration-base ease-fluid ${
+            mode === "cloud_api" && !missing
+              ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+              : mode === "cloud_api"
+                ? "bg-amber-500/10 text-amber-700 dark:text-amber-400"
+                : "glass-field text-slate-500 dark:text-slate-400"
           }`}>
             <div className={`h-2 w-2 rounded-full ${
-              mode === "cloud_api" && apiKeySet ? "bg-emerald-500" : mode === "cloud_api" ? "bg-amber-500" : "bg-gray-400"
+              mode === "cloud_api" && !missing ? "bg-emerald-500" : mode === "cloud_api" ? "bg-amber-500" : "bg-slate-400"
             }`} />
-            {mode === "none" && t.correctionOff}
-            {mode === "cloud_api" && apiKeySet && t.correctionOn}
-            {mode === "cloud_api" && !apiKeySet && t.needApiKey}
+            {mode === "none" ? t.correctionOff : (missing ?? t.correctionOn)}
           </div>
 
           {/* Appearance */}
           <section>
-            <h3 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-white mb-3">
               {t.appearance}
             </h3>
             <div className="grid grid-cols-3 gap-2">
@@ -236,11 +313,9 @@ export function SettingsPanel({
                   key={value}
                   type="button"
                   onClick={() => onThemeChange(value)}
-                  className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-sm transition-all ${
-                    theme === value
-                      ? "border-sky-500/50 bg-sky-500/[0.07] text-sky-800 dark:text-sky-200"
-                      : "border-black/[0.08] text-gray-700 hover:border-black/[0.15] dark:border-white/[0.08] dark:text-gray-300 dark:hover:border-white/[0.15]"
-                  }`}
+                  data-on={theme === value}
+                  aria-pressed={theme === value}
+                  className="choice flex items-center justify-center gap-1.5 px-3 py-2"
                 >
                   <Icon className="h-4 w-4" />
                   {label}
@@ -251,7 +326,7 @@ export function SettingsPanel({
 
           {/* Language */}
           <section>
-            <h3 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-white mb-3">
               {t.language}
             </h3>
             <div className="grid grid-cols-2 gap-2">
@@ -263,11 +338,9 @@ export function SettingsPanel({
                   key={value}
                   type="button"
                   onClick={() => setLocale(value)}
-                  className={`flex items-center justify-center rounded-xl border px-3 py-2 text-sm transition-all ${
-                    locale === value
-                      ? "border-sky-500/50 bg-sky-500/[0.07] text-sky-800 dark:text-sky-200"
-                      : "border-black/[0.08] text-gray-700 hover:border-black/[0.15] dark:border-white/[0.08] dark:text-gray-300 dark:hover:border-white/[0.15]"
-                  }`}
+                  data-on={locale === value}
+                  aria-pressed={locale === value}
+                  className="choice flex items-center justify-center px-3 py-2"
                 >
                   {label}
                 </button>
@@ -277,7 +350,7 @@ export function SettingsPanel({
 
           {/* Correction Mode */}
           <section>
-            <h3 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-white mb-3">
               {t.correctionMode}
             </h3>
             <div className="space-y-2">
@@ -287,11 +360,8 @@ export function SettingsPanel({
               ]).map((opt) => (
                 <label
                   key={opt.value}
-                  className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-all ${
-                    mode === opt.value
-                      ? "border-indigo-500/50 bg-indigo-500/[0.05] dark:bg-indigo-500/[0.08]"
-                      : "border-black/[0.08] dark:border-white/[0.08] hover:border-black/[0.15] dark:hover:border-white/[0.15]"
-                  }`}
+                  data-on={mode === opt.value}
+                  className="choice flex cursor-pointer items-start gap-3 p-3"
                 >
                   <input
                     type="radio"
@@ -302,11 +372,11 @@ export function SettingsPanel({
                       setMode(opt.value);
                       edit({ mode: opt.value }, true);
                     }}
-                    className="mt-0.5 accent-indigo-500"
+                    className="mt-0.5 accent-sky-600"
                   />
                   <div>
-                    <div className="text-sm font-medium text-gray-900 dark:text-white">{opt.label}</div>
-                    <div className="text-xs text-gray-500 dark:text-gray-400">{opt.desc}</div>
+                    <div className="text-sm font-medium text-slate-900 dark:text-white">{opt.label}</div>
+                    <div className="text-xs text-slate-500 dark:text-slate-400">{opt.desc}</div>
                   </div>
                 </label>
               ))}
@@ -316,18 +386,18 @@ export function SettingsPanel({
           {/* Cloud API Config */}
           {mode === "cloud_api" && (
             <section className="space-y-4">
-              <h3 className="text-sm font-semibold text-gray-900 dark:text-white">
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
                 {t.cloudConfig}
               </h3>
 
               <div>
-                <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
                   {t.provider}
                 </label>
                 <select
                   value={provider}
                   onChange={(e) => handleProviderChange(e.target.value as ApiProvider)}
-                  className="w-full rounded-lg border border-black/[0.1] dark:border-white/[0.1] bg-white dark:bg-zinc-800 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
+                  className="field-input"
                 >
                   <option value="doubao">{t.providerDoubao}</option>
                   <option value="openai">OpenAI</option>
@@ -339,19 +409,18 @@ export function SettingsPanel({
 
               <div>
                 <div className="mb-1 flex items-center justify-between">
-                  <label htmlFor="api-key" className="block text-xs font-medium text-gray-600 dark:text-gray-400">
+                  <label htmlFor="api-key" className="block text-xs font-medium text-slate-600 dark:text-slate-400">
                     API Key
                   </label>
                   {apiKeySet && (
                     <button
                       type="button"
-                      onClick={() => {
-                        setApiKey("");
-                        edit({ api_key: "" }, true);
-                      }}
-                      className="text-xs text-gray-500 underline-offset-2 hover:text-red-600 hover:underline"
+                      onClick={clearKey}
+                      className={`text-xs underline-offset-2 transition-colors duration-press ease-fluid hover:underline ${
+                        confirmClearKey ? "font-medium text-red-600 dark:text-red-400" : "text-slate-500 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400"
+                      }`}
                     >
-                      {t.clearKey}
+                      {confirmClearKey ? t.clearKeyConfirm : t.clearKey}
                     </button>
                   )}
                 </div>
@@ -364,12 +433,12 @@ export function SettingsPanel({
                   onBlur={commitKey}
                   onKeyDown={(e) => e.key === "Enter" && commitKey()}
                   placeholder={apiKeySet ? `${maskedKey} · ${t.apiKeySetPlaceholder}` : t.apiKeyPlaceholder}
-                  className="w-full rounded-lg border border-black/[0.1] dark:border-white/[0.1] bg-white dark:bg-zinc-800 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
+                  className="field-input"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
                   {t.modelName}
                 </label>
                 <input
@@ -381,13 +450,13 @@ export function SettingsPanel({
                   }}
                   onBlur={() => void flush()}
                   placeholder={t.modelName}
-                  className="w-full rounded-lg border border-black/[0.1] dark:border-white/[0.1] bg-white dark:bg-zinc-800 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
+                  className="field-input"
                 />
               </div>
 
               {provider === "custom" && (
                 <div>
-                  <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
                     API Base URL
                   </label>
                   <input
@@ -399,23 +468,45 @@ export function SettingsPanel({
                     }}
                     onBlur={() => void flush()}
                     placeholder="https://api.example.com/v1"
-                    className="w-full rounded-lg border border-black/[0.1] dark:border-white/[0.1] bg-white dark:bg-zinc-800 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
+                    className="field-input"
                   />
                 </div>
               )}
+
+              <div className="space-y-2">
+                <Button type="button" variant="secondary" size="sm" className="gap-1.5" onClick={() => void runTest()} disabled={test === "running"}>
+                  {test === "running" ? <LoaderIcon className="h-4 w-4 animate-spin" /> : <PlugZapIcon className="h-4 w-4" />}
+                  {test === "running" ? t.testRunning : t.testConnection}
+                </Button>
+                <div aria-live="polite">
+                  <AnimatePresence mode="wait" initial={false}>
+                    {test && test !== "running" && (
+                      <motion.div
+                        key={test.ok ? "ok" : `fail-${test.kind}-${test.status}`}
+                        initial={{ opacity: 0, y: -4 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, transition: { duration: 0.06 } }}
+                        transition={{ duration: 0.21, ease: FLUID }}
+                      >
+                        <TestResult result={test} custom={provider === "custom"} />
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+              </div>
             </section>
           )}
 
           {/* API Usage Stats */}
           {mode === "cloud_api" && (
-            <section className="p-4 rounded-xl bg-black/[0.02] dark:bg-white/[0.03] border border-black/[0.06] dark:border-white/[0.06]">
+            <section className="glass-field rounded-2xl p-4">
               <div className="flex items-center justify-between mb-2">
-                <h3 className="text-sm font-semibold text-gray-900 dark:text-white">
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
                   {t.apiUsage}
                 </h3>
                 <button
                   onClick={handleResetUsage}
-                  className="flex items-center gap-1 text-xs text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
+                  className="flex items-center gap-1 text-xs text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-colors"
                   title={t.resetUsage}
                 >
                   <RotateCcwIcon className="h-3 w-3" />
@@ -424,18 +515,18 @@ export function SettingsPanel({
               </div>
               <div className="grid grid-cols-3 gap-3">
                 <div className="text-center">
-                  <div className="text-lg font-semibold text-gray-900 dark:text-white">{usage.total_calls}</div>
-                  <div className="text-[11px] text-gray-500 dark:text-gray-400">{t.totalCalls}</div>
+                  <div className="text-lg font-semibold text-slate-900 dark:text-white">{usage.total_calls}</div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">{t.totalCalls}</div>
                 </div>
                 <div className="text-center">
-                  <div className="text-lg font-semibold text-gray-900 dark:text-white">{usage.total_segments}</div>
-                  <div className="text-[11px] text-gray-500 dark:text-gray-400">{t.correctedSegments}</div>
+                  <div className="text-lg font-semibold text-slate-900 dark:text-white">{usage.total_segments}</div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">{t.correctedSegments}</div>
                 </div>
                 <div className="text-center">
-                  <div className={`text-lg font-semibold ${usage.failed_calls > 0 ? "text-red-500" : "text-gray-900 dark:text-white"}`}>
+                  <div className={`text-lg font-semibold ${usage.failed_calls > 0 ? "text-red-500" : "text-slate-900 dark:text-white"}`}>
                     {usage.failed_calls}
                   </div>
-                  <div className="text-[11px] text-gray-500 dark:text-gray-400">{t.failedCalls}</div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">{t.failedCalls}</div>
                 </div>
               </div>
             </section>
@@ -443,7 +534,41 @@ export function SettingsPanel({
 
           <HotwordEditor correctionOn={mode !== "none"} />
         </div>
+      </motion.div>
+    </div>
+  );
+}
+
+function TestResult({ result, custom }: { result: CorrectionTestResult; custom: boolean }): JSX.Element {
+  const t = useT();
+  if (result.ok) {
+    return (
+      <div className="rounded-xl bg-emerald-500/10 px-3 py-2 text-xs text-emerald-800 dark:text-emerald-300">
+        <div className="flex items-center gap-1.5 font-medium">
+          <CheckIcon className="h-3.5 w-3.5" />
+          {t.testOk((result.latency_ms / 1000).toFixed(1))}
+        </div>
+        <p className="mt-1 select-text break-all text-emerald-900/80 dark:text-emerald-200/80">
+          {t.testExchange(result.input, result.reply)}
+        </p>
       </div>
+    );
+  }
+  const headline = result.kind === "http" && result.status ? t.testHttpHint(result.status, custom) : t.testFail(result.kind, custom);
+  // raw detail is shown where it helps: what the server said, or the transport error
+  const showDetail = result.detail && ["http", "network", "timeout", "protocol", "local"].includes(result.kind);
+  return (
+    <div className="space-y-1 rounded-xl bg-red-500/10 px-3 py-2 text-xs text-red-800 dark:text-red-300">
+      <div className="flex items-start gap-1.5 font-medium">
+        <AlertTriangleIcon className="mt-px h-3.5 w-3.5 flex-shrink-0" />
+        {headline}
+      </div>
+      {result.url && <p className="select-text break-all text-red-900/70 dark:text-red-200/70">{t.testEndpoint(result.url)}</p>}
+      {showDetail && (
+        <p className="select-text break-all font-mono text-[11px] text-red-900/70 dark:text-red-200/70">
+          {result.kind === "http" || result.kind === "protocol" ? t.testServerSaid(result.detail) : result.detail}
+        </p>
+      )}
     </div>
   );
 }

@@ -1,5 +1,6 @@
 // Workspace: sidebar (new task + library) and a results-first main area (task view or intake).
 import { useCallback, useEffect, useRef, useState } from "react";
+import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { MoonIcon, SettingsIcon, SparklesIcon, SunIcon, UploadIcon } from "lucide-react";
 
@@ -9,6 +10,8 @@ import { SettingsPanel, type CorrectionState } from "../components/SettingsPanel
 import { TaskView } from "../components/TaskView";
 import { UrlTaskComposer } from "../components/UrlTaskComposer";
 import { ResizeHandle } from "../components/ResizeHandle";
+import { SegmentedTabs } from "../components/ui/segmented-tabs";
+import { IconSwap } from "../components/ui/icon-swap";
 import { Button } from "../components/ui/button";
 import { AuroraBackground } from "../components/ui/aurora-background";
 import { ensureBackendBase, fetchSettings, listTaskSummaries } from "../lib/api";
@@ -38,25 +41,7 @@ function IntakeView({ tab, setTab }: { tab: SourceTab; setTab(tab: SourceTab): v
   ];
   return (
     <div className="flex h-full min-h-0 flex-col gap-4">
-      <div role="tablist" className="relative flex flex-shrink-0 rounded-2xl border border-white/60 bg-white/40 p-1 shadow-sm dark:border-white/[0.08] dark:bg-white/[0.05]">
-        <div
-          className="absolute bottom-1 top-1 rounded-xl bg-white shadow-sm transition-transform duration-200 ease-out dark:bg-white/[0.10]"
-          style={{ width: "calc(50% - 4px)", transform: tab === "batch" ? "translateX(0)" : "translateX(calc(100% + 8px))" }}
-        />
-        {tabs.map(({ key, label }) => (
-          <button
-            key={key}
-            role="tab"
-            aria-selected={tab === key}
-            onClick={() => setTab(key)}
-            className={`relative z-10 flex-1 rounded-xl px-4 py-2 text-sm font-medium transition-colors duration-200 ${
-              tab === key ? "text-slate-950 dark:text-white" : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100"
-            }`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <SegmentedTabs tabs={tabs} value={tab} onChange={setTab} />
       {/* both stay mounted: switching tabs never drops a running batch or download */}
       <div className="min-h-0 flex-1" hidden={tab !== "batch"}>
         <BatchTaskComposer />
@@ -147,7 +132,7 @@ function AppShell(): JSX.Element {
   return (
     <AuroraBackground className="h-screen">
       <div className="flex h-screen flex-col overflow-hidden">
-        <header className="glass-toolbar z-50 flex items-center justify-between px-6 py-3">
+        <header className="glass-toolbar grainy z-50 flex items-center justify-between px-6 py-3">
           <div className="flex min-w-0 items-center gap-3">
             <img src={logoUrl} alt="EchoSmith logo" className="h-9 w-9 flex-shrink-0" />
             <div className="min-w-0">
@@ -176,16 +161,20 @@ function AppShell(): JSX.Element {
               title={darkActive ? t.switchToLight : t.switchToDark}
               aria-label={darkActive ? t.switchToLight : t.switchToDark}
             >
-              {darkActive ? <SunIcon className="h-4 w-4" /> : <MoonIcon className="h-4 w-4" />}
+              <IconSwap id={darkActive ? "sun" : "moon"}>
+                {darkActive ? <SunIcon className="h-4 w-4" /> : <MoonIcon className="h-4 w-4" />}
+              </IconSwap>
             </Button>
             <Button
               variant="secondary"
               size="sm"
-              className={`gap-1.5 ${correction.ready ? "status-pill-success border-emerald-500/20" : ""}`}
+              className={`gap-1.5 ${correction.ready ? "!bg-emerald-500/[0.13] !text-emerald-700 hover:!bg-emerald-500/20 dark:!text-emerald-300" : ""}`}
               onClick={() => setShowSettings(!showSettings)}
               title={t.openSettings}
             >
-              {correction.ready ? <SparklesIcon className="h-4 w-4" /> : <SettingsIcon className="h-4 w-4" />}
+              <IconSwap id={correction.ready ? "ready" : "plain"}>
+                {correction.ready ? <SparklesIcon className="h-4 w-4" /> : <SettingsIcon className="h-4 w-4" />}
+              </IconSwap>
               {t.settings}
             </Button>
           </div>
@@ -207,23 +196,41 @@ function AppShell(): JSX.Element {
           </section>
         </main>
 
-        {(dragging || dropNotice) && (
-          <div className="pointer-events-none fixed inset-0 z-[90] flex items-center justify-center bg-sky-500/10 backdrop-blur-[2px]">
-            <div className="flex flex-col items-center gap-3 rounded-3xl border-2 border-dashed border-sky-400 bg-white/80 px-12 py-10 text-slate-900 shadow-xl dark:bg-slate-900/80 dark:text-white">
-              <UploadIcon className="h-10 w-10 text-sky-600 dark:text-sky-300" />
-              <span className="text-base font-semibold">{dropNotice ?? t.dropToAdd}</span>
-            </div>
-          </div>
-        )}
+        <AnimatePresence>
+          {(dragging || dropNotice) && (
+            <motion.div
+              key="drop"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.15 }}
+              className="pointer-events-none fixed inset-0 z-[90] flex items-center justify-center bg-sky-500/10 backdrop-blur-[2px]"
+            >
+              <motion.div
+                initial={{ scale: 0.96 }}
+                animate={{ scale: 1 }}
+                exit={{ scale: 0.96 }}
+                transition={{ duration: 0.21, ease: [0.22, 1, 0.36, 1] }}
+                className="liquid-panel flex flex-col items-center gap-3 border-2 border-dashed !border-sky-400/70 px-12 py-10 text-slate-900 dark:text-white"
+              >
+                <UploadIcon className="h-10 w-10 text-sky-600 dark:text-sky-300" />
+                <span className="text-base font-semibold">{dropNotice ?? t.dropToAdd}</span>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
-        {showSettings && (
-          <SettingsPanel
-            onClose={() => setShowSettings(false)}
-            onSaved={setCorrection}
-            theme={theme}
-            onThemeChange={setTheme}
-          />
-        )}
+        <AnimatePresence>
+          {showSettings && (
+            <SettingsPanel
+              key="settings"
+              onClose={() => setShowSettings(false)}
+              onSaved={setCorrection}
+              theme={theme}
+              onThemeChange={setTheme}
+            />
+          )}
+        </AnimatePresence>
       </div>
     </AuroraBackground>
   );
@@ -232,7 +239,10 @@ function AppShell(): JSX.Element {
 export default function App(): JSX.Element {
   return (
     <QueryClientProvider client={queryClient}>
-      <AppShell />
+      {/* JS animations follow the system "reduce motion" setting too (CSS ones are handled in tailwind.css) */}
+      <MotionConfig reducedMotion="user">
+        <AppShell />
+      </MotionConfig>
     </QueryClientProvider>
   );
 }

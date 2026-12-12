@@ -1,4 +1,4 @@
-// Shadcn-inspired button component.
+// Button: liquid-glass primary/secondary (pointer-following light), solid destructive, bare ghost/link.
 import * as React from "react";
 import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
@@ -6,12 +6,13 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "../../lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex transform-gpu select-none items-center justify-center rounded-xl text-sm font-medium transition-all duration-200 will-change-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/50 disabled:pointer-events-none disabled:opacity-50 data-[pressing=true]:translate-y-[1px] data-[pressing=true]:scale-[0.97] data-[pressing=true]:brightness-95 data-[pressing=true]:shadow-inner",
+  "inline-flex select-none items-center justify-center rounded-xl text-sm font-medium transition-[transform,background-color,box-shadow,color,opacity,filter] duration-press ease-fluid focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/50 disabled:pointer-events-none disabled:opacity-50 data-[pressing=true]:translate-y-[1px] data-[pressing=true]:scale-[0.97] data-[pressing=true]:brightness-95 data-[pressing=true]:shadow-inner",
   {
     variants: {
       variant: {
-        default: "bg-slate-950 text-white shadow-[0_10px_24px_rgba(15,23,42,0.18)] hover:bg-slate-800 dark:bg-white dark:text-slate-950 dark:hover:bg-slate-200",
-        secondary: "glass-field text-secondary-foreground shadow-[0_7px_18px_rgba(15,23,42,0.10),inset_0_1px_0_rgba(255,255,255,0.80)] hover:bg-white/[0.82] hover:shadow-[0_10px_24px_rgba(15,23,42,0.13),inset_0_1px_0_rgba(255,255,255,0.88)] dark:shadow-[0_10px_24px_rgba(0,0,0,0.22),inset_0_1px_0_rgba(255,255,255,0.08)] dark:hover:bg-white/[0.12]",
+        // Z3 liquid glass: nearly colourless at rest, light follows the pointer (--mx/--my) on hover
+        default: "lg-rim lg-btn-accent overflow-hidden font-medium",
+        secondary: "lg-rim lg-btn-clear overflow-hidden text-slate-800 dark:text-slate-100",
         destructive: "bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90",
         ghost: "text-slate-700 hover:bg-black/[0.07] hover:shadow-[0_4px_12px_rgba(15,23,42,0.08)] dark:text-slate-200 dark:hover:bg-white/[0.09] dark:hover:shadow-[0_8px_18px_rgba(0,0,0,0.22)]",
         link: "text-sky-700 dark:text-sky-300 underline-offset-4 hover:underline"
@@ -48,6 +49,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
       onPointerUp,
       onPointerLeave,
       onPointerCancel,
+      onPointerMove,
       onBlur,
       ...props
     },
@@ -85,6 +87,12 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
             setPressing(true);
           }
           onPointerDown?.(event);
+        }}
+        onPointerMove={(event) => {
+          const box = event.currentTarget.getBoundingClientRect();
+          event.currentTarget.style.setProperty("--mx", `${(event.clientX - box.left).toFixed(1)}px`);
+          event.currentTarget.style.setProperty("--my", `${(event.clientY - box.top).toFixed(1)}px`);
+          onPointerMove?.(event);
         }}
         onPointerUp={(event) => {
           releaseWithMinimumFeedback();

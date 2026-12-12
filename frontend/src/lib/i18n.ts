@@ -103,7 +103,7 @@ const zh = {
   cloudConfig: "云端 API 配置",
   provider: "服务商",
   providerDoubao: "豆包（火山引擎）",
-  providerCustom: "自定义",
+  providerCustom: "自定义（OpenAI 兼容）",
   apiKeySetPlaceholder: "已设置（输入新值覆盖）",
   apiKeyPlaceholder: "输入 API Key",
   modelName: "模型名称",
@@ -146,12 +146,58 @@ const zh = {
   correctionFailedBatches: (n: number) => `${n} 批纠错失败，已保留原文`,
   stopBatch: "停止",
   clearList: "清空列表",
+  clearListConfirm: "再点一次清空：进行中的任务会停止，结果从列表移除",
   exportErrorPrefix: "自动保存失败：",
   defaultSave: "默认保存",
   defaultSaveHint: "点亮的格式会在任务完成时自动保存（本地文件存到源文件旁，在线视频存到「下载」文件夹）；对已完成的任务，点亮即立刻补存。可多选，至少保留一种。",
   savedFiles: (names: string) => `已保存：${names}`,
   keepOneFormat: "至少保留一种格式",
   clearKey: "清除 Key",
+  testConnection: "测试连接",
+  testRunning: "测试中…",
+  testOk: (seconds: string) => `测试通过 · ${seconds} 秒`,
+  testExchange: (input: string, reply: string) => `测试句「${input}」→ 模型改为「${reply}」`,
+  testEndpoint: (url: string) => `请求地址：${url}`,
+  testServerSaid: (detail: string) => `服务商返回：${detail}`,
+  needCustomFields: "自定义服务商还需填写 API Base URL 和模型名称",
+  clearKeyConfirm: "确认清除？",
+  testFail: (kind: string, custom: boolean): string =>
+    ({
+      no_key: "请先填写 API Key",
+      no_base_url: "请先填写 API Base URL（自定义服务商必填）",
+      no_model: "请先填写模型名称",
+      bad_url: "API Base URL 须以 http:// 或 https:// 开头",
+      timeout: "等了 30 秒没有回音：检查网络或代理，或换用响应更快的模型",
+      network: custom
+        ? "连不上服务地址：检查 API Base URL、网络或代理"
+        : "连不上服务商：检查网络或代理",
+      local: "连不上本机的转写服务：请重启 EchoSmith",
+      protocol: "对方返回的不是 OpenAI 兼容的流式对话格式：检查 API Base URL 是否指向 /v1 这类接口地址",
+      reasoning_only: "模型只输出了思考过程、没有给出正文：换用非推理（非思考）对话模型",
+      empty: "接口没有返回文本：确认这是 OpenAI 兼容的流式对话模型",
+      truncated: "输出被截断：换用非推理（非思考）对话模型",
+      http: "服务商拒绝了请求",
+    })[kind] ?? kind,
+  testHttpHint: (status: number, custom: boolean) =>
+    status === 401
+      ? "HTTP 401：API Key 无效或已过期，请核对后重填"
+      : status === 403
+        ? "HTTP 403：无权使用该模型，或当前网络所在地区受限"
+        : status === 402
+          ? "HTTP 402：账户余额不足，请先充值"
+          : status === 404
+            ? custom
+              ? "HTTP 404：地址或模型名不对。核对服务商文档里的接口地址（不必写 /chat/completions）和模型名"
+              : "HTTP 404：找不到该模型，请对照服务商控制台核对模型名称"
+            : status === 400
+              ? "HTTP 400：模型名称或请求参数不被接受，见下方服务商返回信息"
+              : status === 429
+                ? "HTTP 429：额度已用完或请求过于频繁"
+                : status >= 500
+                  ? `HTTP ${status}：服务商出错，稍后再试`
+                  : status >= 300 && status < 400
+                    ? `HTTP ${status}：地址发生了跳转，把 API Base URL 改成下方的新地址（通常是 https://）`
+                    : `HTTP ${status}：请求被拒绝，见下方服务商返回信息`,
 
   // Error boundary
   appCrashed: "应用出错了",
@@ -255,7 +301,7 @@ const en: Messages = {
   cloudConfig: "Cloud API Settings",
   provider: "Provider",
   providerDoubao: "Doubao (Volcengine)",
-  providerCustom: "Custom",
+  providerCustom: "Custom (OpenAI-compatible)",
   apiKeySetPlaceholder: "Already set (enter a new value to replace)",
   apiKeyPlaceholder: "Enter API key",
   modelName: "Model",
@@ -297,12 +343,56 @@ const en: Messages = {
   correctionFailedBatches: (n) => `${n} correction batch${n === 1 ? "" : "es"} failed; raw text kept`,
   stopBatch: "Stop",
   clearList: "Clear list",
+  clearListConfirm: "Click again to clear: running tasks stop and results leave the list",
   exportErrorPrefix: "Auto-save failed: ",
   defaultSave: "Save as",
   defaultSaveHint: "Lit formats are saved automatically when a task finishes (next to the source file, or to Downloads for online videos); lighting one on a finished task saves it right away. Pick any combination; at least one stays on.",
   savedFiles: (names) => `Saved: ${names}`,
   keepOneFormat: "Keep at least one format",
   clearKey: "Clear key",
+  testConnection: "Test connection",
+  testRunning: "Testing…",
+  testOk: (seconds) => `Test passed · ${seconds} s`,
+  testExchange: (input, reply) => `Test sentence "${input}" → "${reply}"`,
+  testEndpoint: (url) => `Endpoint: ${url}`,
+  testServerSaid: (detail) => `Server response: ${detail}`,
+  needCustomFields: "A custom provider also needs an API Base URL and a model name",
+  clearKeyConfirm: "Clear it?",
+  testFail: (kind, custom) =>
+    ({
+      no_key: "Enter an API key first",
+      no_base_url: "Enter an API Base URL first (required for a custom provider)",
+      no_model: "Enter a model name first",
+      bad_url: "The API Base URL must start with http:// or https://",
+      timeout: "No answer within 30 s: check your network or proxy, or try a faster model",
+      network: custom ? "Can't reach this URL: check the API Base URL, network or proxy" : "Can't reach the provider: check your network or proxy",
+      local: "Can't reach EchoSmith's local service: restart the app",
+      protocol: "The answer isn't an OpenAI-compatible streaming chat response: point the API Base URL at the API (e.g. …/v1)",
+      reasoning_only: "The model only produced reasoning, no reply: use a non-reasoning chat model",
+      empty: "No text came back: make sure this is an OpenAI-compatible streaming chat model",
+      truncated: "The reply was cut off: use a non-reasoning chat model",
+      http: "The provider rejected the request",
+    })[kind] ?? kind,
+  testHttpHint: (status, custom) =>
+    status === 401
+      ? "HTTP 401: the API key is invalid or expired"
+      : status === 403
+        ? "HTTP 403: no access to this model, or your region is blocked"
+        : status === 402
+          ? "HTTP 402: insufficient balance"
+          : status === 404
+            ? custom
+              ? "HTTP 404: wrong URL or model name. Check the provider's API address (no need to add /chat/completions) and model name"
+              : "HTTP 404: model not found; check the model name in the provider's console"
+            : status === 400
+              ? "HTTP 400: the model name or request parameters were not accepted; see the response below"
+              : status === 429
+                ? "HTTP 429: quota used up or too many requests"
+                : status >= 500
+                  ? `HTTP ${status}: provider error, try again later`
+                  : status >= 300 && status < 400
+                    ? `HTTP ${status}: the address redirects; set the API Base URL to the new address below (usually https://)`
+                    : `HTTP ${status}: request rejected, see the server response below`,
 
   appCrashed: "Something went wrong",
   errorMessage: "Error: ",

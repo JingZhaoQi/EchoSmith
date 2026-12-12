@@ -281,6 +281,38 @@ export async function updateSettings(settings: {
   return response.data;
 }
 
+export interface CorrectionTestResult {
+  ok: boolean;
+  kind:
+    | "ok"
+    | "no_key"
+    | "no_base_url"
+    | "no_model"
+    | "bad_url"
+    | "http"
+    | "timeout"
+    | "network"
+    | "protocol"
+    | "reasoning_only"
+    | "empty"
+    | "truncated"
+    | "local"; // the app's own backend could not be reached (set by the client)
+  latency_ms: number;
+  /** the misrecognised sentence that was sent for correction */
+  input: string;
+  reply: string;
+  status: number | null;
+  detail: string;
+  url: string;
+}
+
+/** One real correction request with the saved settings. */
+export async function testCorrection(): Promise<CorrectionTestResult> {
+  await ensureBackendBase();
+  const response = await apiClient.post<CorrectionTestResult>("/settings/test-correction");
+  return response.data;
+}
+
 export async function resetApiUsage(): Promise<AppSettings> {
   await ensureBackendBase();
   const response = await apiClient.post<AppSettings>("/settings/reset-usage");
