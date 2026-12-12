@@ -85,7 +85,8 @@ if [ -n "$FFMPEG_PATH" ] && [ -n "$FFPROBE_PATH" ]; then
       if [[ "$dep" == @rpath/* ]]; then
         libname="${dep#@rpath/}"
         actual=""
-        for d in /opt/homebrew/lib /usr/local/lib; do
+        # the env ffmpeg came from (conda-forge resolves @rpath to <prefix>/lib), then Homebrew
+        for d in "$(dirname "$(realpath "$FFMPEG_PATH")")/../lib" /opt/homebrew/lib /usr/local/lib; do
           [ -f "$d/$libname" ] && { actual="$d/$libname"; break; }
         done
       elif [[ "$dep" == @loader_path/* ]]; then

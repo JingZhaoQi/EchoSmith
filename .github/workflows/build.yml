@@ -51,9 +51,26 @@ jobs:
           workspaces: tauri/src-tauri
           key: ${{ matrix.target }}
 
-      - name: Install dependencies (macOS)
+      - name: Install ffmpeg (Apple Silicon)
+        if: matrix.arch == 'arm64'
+        run: brew install ffmpeg
+
+      # Homebrew ships no Intel macOS bottles any more: `brew install ffmpeg` there compiles
+      # ffmpeg and its whole dependency tree from source for hours. conda-forge still builds osx-64.
+      - name: Install ffmpeg (Intel, conda-forge)
+        if: matrix.arch == 'x86_64'
+        uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: ffmpeg
+          create-args: -c conda-forge ffmpeg
+          init-shell: none
+
+      - name: Expose ffmpeg and ffprobe only (Intel)
+        if: matrix.arch == 'x86_64'
         run: |
-          brew install ffmpeg
+          mkdir -p "$RUNNER_TEMP/ffbin"
+          ln -s "$MAMBA_ROOT_PREFIX/envs/ffmpeg/bin/ffmpeg" "$MAMBA_ROOT_PREFIX/envs/ffmpeg/bin/ffprobe" "$RUNNER_TEMP/ffbin/"
+          echo "$RUNNER_TEMP/ffbin" >> "$GITHUB_PATH"
 
       - name: Install Python dependencies
         run: |
