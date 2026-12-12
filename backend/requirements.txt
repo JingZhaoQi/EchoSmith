@@ -1,6 +1,6 @@
 fastapi>=0.110
 uvicorn[standard]>=0.29
-sherpa-onnx>=1.12.28,<2
+sherpa-onnx>=2.0.4,<3
 numpy>=1.24
 python-multipart>=0.0.6
 yt-dlp>=2026.8.19
