@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 
 import { HotwordEditor } from "./HotwordEditor";
+import { UpdateSection } from "./UpdateControls";
 import { Button } from "./ui/button";
 import {
   fetchSettings,
@@ -533,6 +534,8 @@ export function SettingsPanel({
           )}
 
           <HotwordEditor correctionOn={mode !== "none"} />
+
+          <UpdateSection />
         </div>
       </motion.div>
     </div>

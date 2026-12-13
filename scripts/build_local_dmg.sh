@@ -32,6 +32,11 @@ cp -r tauri_backend_dist/backend tauri/src-tauri/
 
 # Step 4: Build Tauri .app only (no DMG yet — we need to sign first)
 echo -e "${YELLOW}[4/6] Building Tauri app bundle...${NC}"
+# createUpdaterArtifacts makes tauri sign the update bundle: key in ~/.tauri, password in the Keychain
+if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+    export TAURI_SIGNING_PRIVATE_KEY="$(cat "$HOME/.tauri/echosmith-updater.key")"
+    export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(security find-generic-password -s echosmith-updater-key-password -w)"
+fi
 cd tauri
 npx tauri build --bundles app
 cd ..

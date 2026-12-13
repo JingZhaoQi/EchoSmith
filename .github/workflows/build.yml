@@ -119,6 +119,8 @@ jobs:
         working-directory: tauri
         env:
           APPLE_SIGNING_IDENTITY: "-"
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           npm run build -- --target ${{ matrix.target }} --bundles app
 
@@ -174,11 +176,19 @@ jobs:
           echo "DMG created: $DMG_OUTPUT/$DMG_NAME"
           ls -la "$DMG_OUTPUT/"
 
+          # Updater bundle: both arches are named EchoSmith.app.tar.gz, so give each its arch
+          MACOS="tauri/src-tauri/target/${{ matrix.target }}/release/bundle/macos"
+          mv "$MACOS/EchoSmith.app.tar.gz" "$DMG_OUTPUT/EchoSmith_${VERSION}_${{ matrix.dmg_arch }}.app.tar.gz"
+          mv "$MACOS/EchoSmith.app.tar.gz.sig" "$DMG_OUTPUT/EchoSmith_${VERSION}_${{ matrix.dmg_arch }}.app.tar.gz.sig"
+
       - name: Upload artifacts (${{ matrix.dmg_arch }})
         uses: actions/upload-artifact@v4
         with:
           name: echosmith-macos-${{ matrix.dmg_arch }}
-          path: tauri/src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
+          path: |
+            tauri/src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
+            tauri/src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.app.tar.gz
+            tauri/src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.app.tar.gz.sig
 
   build-windows:
     runs-on: windows-latest
@@ -277,6 +287,9 @@ jobs:
 
       - name: Build Tauri app
         working-directory: tauri
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: npm run build
 
       - name: Upload artifacts (Windows)
@@ -285,7 +298,9 @@ jobs:
           name: echosmith-windows
           path: |
             tauri/src-tauri/target/release/bundle/msi/*.msi
+            tauri/src-tauri/target/release/bundle/msi/*.msi.sig
             tauri/src-tauri/target/release/bundle/nsis/*.exe
+            tauri/src-tauri/target/release/bundle/nsis/*.exe.sig
 
   release:
     needs: [build-macos, build-windows]
@@ -301,12 +316,34 @@ jobs:
           echo "=== Downloaded artifacts ==="
           find . -type f -name "*.dmg" -o -name "*.msi" -o -name "*.exe" | head -50
 
+      - name: Write latest.json for the in-app updater
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          # bundles are named after tauri.conf.json's version: requiring the tag's version in every name
+          # stops a tag ahead of the config from shipping bundles that report the old version and update forever
+          need() { [ -f "$1" ] || { echo "Missing $1: does tauri.conf.json say $VERSION?" >&2; exit 1; }; echo "$1"; }
+          BASE="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}"
+          entry() { jq -n --arg url "$BASE/$(basename "$1")" --rawfile sig "$1.sig" '{url: $url, signature: $sig}'; }
+          MAC_ARM=$(need "echosmith-macos-aarch64/EchoSmith_${VERSION}_aarch64.app.tar.gz")
+          MAC_X64=$(need "echosmith-macos-x64/EchoSmith_${VERSION}_x64.app.tar.gz")
+          WIN=$(need "echosmith-windows/nsis/EchoSmith_${VERSION}_x64-setup.exe")
+          MSI=$(need "echosmith-windows/msi/EchoSmith_${VERSION}_x64_en-US.msi")
+          jq -n --arg v "$VERSION" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --argjson arm "$(entry "$MAC_ARM")" --argjson x64 "$(entry "$MAC_X64")" \
+            --argjson win "$(entry "$WIN")" --argjson msi "$(entry "$MSI")" \
+            '{version: $v, notes: "", pub_date: $date,
+              platforms: {"darwin-aarch64": $arm, "darwin-x86_64": $x64,
+                          "windows-x86_64-nsis": $win, "windows-x86_64-msi": $msi, "windows-x86_64": $win}}' > latest.json
+          cat latest.json
+
       - name: Create Release
         uses: softprops/action-gh-release@v1
         with:
           files: |
             echosmith-macos-*/*
             echosmith-windows/**/*
+            latest.json
           draft: true
           generate_release_notes: true
         env:

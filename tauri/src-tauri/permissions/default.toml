@@ -5,7 +5,17 @@ identifier = "allow-get-backend-config"
 description = "Allows invoking the get_backend_config command"
 commands.allow = ["get_backend_config"]
 
+[[permission]]
+identifier = "allow-stop-backend"
+description = "Allows stopping the backend right before an update is installed"
+commands.allow = ["stop_backend"]
+
+[[permission]]
+identifier = "allow-update-failure"
+description = "Allows keeping and reading the reason of a failed update install across the relaunch"
+commands.allow = ["record_update_failure", "take_update_failure"]
+
 [[set]]
 identifier = "default"
 description = "Default permissions for the application"
-permissions = ["allow-get-backend-config"]
+permissions = ["allow-get-backend-config", "allow-stop-backend", "allow-update-failure"]

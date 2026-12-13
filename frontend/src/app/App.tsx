@@ -10,6 +10,7 @@ import { SettingsPanel, type CorrectionState } from "../components/SettingsPanel
 import { TaskView } from "../components/TaskView";
 import { UrlTaskComposer } from "../components/UrlTaskComposer";
 import { ResizeHandle } from "../components/ResizeHandle";
+import { UpdateButton } from "../components/UpdateControls";
 import { SegmentedTabs } from "../components/ui/segmented-tabs";
 import { IconSwap } from "../components/ui/icon-swap";
 import { Button } from "../components/ui/button";
@@ -21,6 +22,7 @@ import { useFileDrop } from "../hooks/useFileDrop";
 import { useAutoSave } from "../hooks/useAutoSave";
 import { isNumber, usePersistentState } from "../hooks/usePersistentState";
 import { useLocaleStore, useT } from "../lib/i18n";
+import { startUpdateChecks } from "../lib/updater";
 
 const queryClient = new QueryClient();
 const logoUrl = new URL("../../echo_logo.svg", import.meta.url).href;
@@ -104,6 +106,8 @@ function AppShell(): JSX.Element {
     void ensureBackendBase();
   }, []);
 
+  useEffect(startUpdateChecks, []);
+
   useEffect(() => {
     document.title = locale === "zh" ? "闻见 · EchoSmith" : "EchoSmith";
     document.documentElement.lang = locale === "zh" ? "zh-CN" : "en";
@@ -144,6 +148,7 @@ function AppShell(): JSX.Element {
           </div>
 
           <div className="flex items-center gap-2">
+            <UpdateButton />
             <Button
               variant="secondary"
               size="icon"

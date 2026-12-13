@@ -1,0 +1,30 @@
+# Release notes are written while the release is a draft; once it is published,
+# copy them into latest.json so the in-app updater shows what's new.
+name: Updater notes
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  notes:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Copy the release notes into latest.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          ASSETS=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          if ! grep -qx latest.json <<<"$ASSETS"; then
+            echo "No latest.json on $TAG (release predates the updater)"; exit 0
+          fi
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p latest.json
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json body --jq .body > notes.md
+          jq --rawfile notes notes.md '.notes = $notes' latest.json > out.json
+          mv out.json latest.json
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" latest.json --clobber

@@ -16,3 +16,5 @@ tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"
 portpicker = "0.1"
 rand = "0.8"
+tauri-plugin-updater = { version = "2", default-features = false, features = ["native-tls", "system-proxy", "zip"] }
+tauri-plugin-process = "2"
