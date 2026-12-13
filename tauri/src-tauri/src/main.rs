@@ -35,6 +35,42 @@ fn get_backend_config(state: State<BackendState>) -> BackendConfig {
     }
 }
 
+/// Kill the backend and wait until it is gone, so its files are no longer locked.
+fn kill_backend(state: &BackendState) {
+    if let Some(mut child) = state.process.lock().unwrap().take() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+}
+
+/// Called right before an update is installed: the Windows installer exits the app with
+/// `std::process::exit`, which skips `RunEvent::Exit`, and it cannot overwrite a running backend.
+#[command]
+fn stop_backend(state: State<BackendState>) {
+    log_to_file("Stopping backend for update install");
+    kill_backend(&state);
+}
+
+/// A failed install relaunches the app right away, before the webview flushes localStorage,
+/// so the reason is kept in a file next to the log for the next launch to show.
+fn update_failure_path() -> PathBuf {
+    get_log_path().with_file_name("update_failed.txt")
+}
+
+#[command]
+fn record_update_failure(message: String) {
+    log_to_file(&format!("Update install failed: {}", message));
+    let _ = fs::write(update_failure_path(), message);
+}
+
+#[command]
+fn take_update_failure() -> Option<String> {
+    let path = update_failure_path();
+    let message = fs::read_to_string(&path).ok()?;
+    let _ = fs::remove_file(&path);
+    Some(message)
+}
+
 fn get_log_path() -> PathBuf {
     #[cfg(target_os = "macos")]
     let log_dir = {
@@ -78,6 +114,8 @@ fn main() {
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .setup(|app| {
             match spawn_backend(app.handle().clone()) {
                 Ok(backend_state) => {
@@ -125,7 +163,12 @@ fn main() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![get_backend_config])
+        .invoke_handler(tauri::generate_handler![
+            get_backend_config,
+            stop_backend,
+            record_update_failure,
+            take_update_failure
+        ])
         .build(tauri::generate_context!())
         .expect("failed to build Tauri app")
         .run(|app_handle, event| {
@@ -133,9 +176,7 @@ fn main() {
             if let tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit = event {
                 // Clean up backend process
                 if let Some(state) = app_handle.try_state::<BackendState>() {
-                    if let Some(mut child) = state.process.lock().unwrap().take() {
-                        let _ = child.kill();
-                    }
+                    kill_backend(&state);
                 }
             }
         });

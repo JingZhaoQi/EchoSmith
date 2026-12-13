@@ -203,6 +203,32 @@ const zh = {
   appCrashed: "应用出错了",
   errorMessage: "错误信息：",
   reload: "重新加载",
+
+  // Updates
+  updateSection: "版本与更新",
+  updateCurrent: (version: string) => `当前版本 ${version}`,
+  updateCheck: "检查更新",
+  updateChecking: "正在检查…",
+  updateLatest: "已是最新版本",
+  updateDownloading: (version: string, percent: number | null) =>
+    percent === null ? `正在下载 ${version}…` : `正在下载 ${version} · ${percent}%`,
+  updateReady: (version: string) => `${version} 已下载，点「重启并更新」完成安装`,
+  updateInstalling: "正在安装更新，即将重启…",
+  updateUpdating: "正在更新…",
+  updateFailed: {
+    check: "检查更新失败，请稍后重试",
+    download: "下载更新失败，请稍后重试",
+    install: "更新没有装上，仍是原来的版本，请重试",
+    restart: "无法自动重启，请手动退出并重新打开 EchoSmith",
+  },
+  updateRetry: "重试",
+  updateErrorDetails: "错误详情",
+  updateRestart: "重启并更新",
+  updateHeader: (version: string) => `重启并更新 ${version}`,
+  updateWaitTasks: "有任务进行中，完成后可重启更新",
+  updateAuto: "自动检查并下载更新",
+  updateAutoDesc: "在后台下载新版本，不会自动重启",
+  updateNotes: "更新内容",
 };
 
 export type Messages = typeof zh;
@@ -397,6 +423,31 @@ const en: Messages = {
   appCrashed: "Something went wrong",
   errorMessage: "Error: ",
   reload: "Reload",
+
+  updateSection: "Version & updates",
+  updateCurrent: (version: string) => `Version ${version}`,
+  updateCheck: "Check for updates",
+  updateChecking: "Checking…",
+  updateLatest: "You're up to date",
+  updateDownloading: (version: string, percent: number | null) =>
+    percent === null ? `Downloading ${version}…` : `Downloading ${version} · ${percent}%`,
+  updateReady: (version: string) => `${version} is ready. Click Restart & update to install it`,
+  updateInstalling: "Installing the update. EchoSmith will restart shortly…",
+  updateUpdating: "Updating…",
+  updateFailed: {
+    check: "Couldn't check for updates. Try again later",
+    download: "Couldn't download the update. Try again later",
+    install: "The update didn't install; you're still on the previous version. Try again",
+    restart: "EchoSmith couldn't restart itself. Quit and reopen it",
+  },
+  updateRetry: "Retry",
+  updateErrorDetails: "Error details",
+  updateRestart: "Restart & update",
+  updateHeader: (version: string) => `Restart & update (${version})`,
+  updateWaitTasks: "Tasks are running. You can restart to update once they finish",
+  updateAuto: "Check and download updates automatically",
+  updateAutoDesc: "Downloads new versions in the background and never restarts on its own",
+  updateNotes: "What's new",
 };
 
 const MESSAGES: Record<Locale, Messages> = { zh, en };

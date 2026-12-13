@@ -11,6 +11,7 @@
   },
   "bundle": {
     "active": true,
+    "createUpdaterArtifacts": true,
     "targets": ["dmg", "msi", "nsis"],
     "resources": ["backend"],
     "icon": [
@@ -66,6 +67,13 @@
     ],
     "security": {
       "csp": null
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDM4Q0JDMkE1OURDODMwOApSV1FJZzl4WktyeU1BeTE2NUczVHljZGtob29OWXBQSUl0MHNsTGJXN0diWWFlY1NkM3MxOVBVeQo=",
+      "endpoints": ["https://github.com/JingZhaoQi/EchoSmith/releases/latest/download/latest.json"],
+      "windows": { "installMode": "passive" }
     }
   }
 }
