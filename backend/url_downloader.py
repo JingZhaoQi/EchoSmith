@@ -106,6 +106,8 @@ def _auth_failure(attempt_errors: list[str]) -> RuntimeError:
             "macOS 阻止了 EchoSmith 读取浏览器登录状态。"
             "请在「系统设置 → 隐私与安全性 → 完全磁盘访问权限」中打开 EchoSmith，"
             "然后重启 EchoSmith 再试。"
+            "如果开关已经是打开的，说明这项授权属于旧版本："
+            "请选中 EchoSmith，点「−」删除，再点「+」重新添加，然后重启 EchoSmith。"
         )
     return RuntimeError(
         "该平台需要登录认证才能下载。"
