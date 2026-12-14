@@ -85,7 +85,9 @@ def test_auth_failure_points_to_full_disk_access_when_macos_blocks(monkeypatch) 
 
     monkeypatch.setattr(url_downloader.platform, "system", lambda: "Darwin")
     monkeypatch.setattr(url_downloader.os, "listdir", denied)
-    assert "完全磁盘访问权限" in str(url_downloader._auth_failure(["chrome: x"]))
+    message = str(url_downloader._auth_failure(["chrome: x"]))
+    assert "完全磁盘访问权限" in message
+    assert "重新添加" in message  # a grant left over from an older build looks switched on
 
     monkeypatch.setattr(url_downloader.os, "listdir", lambda _path: [])
     message = str(url_downloader._auth_failure(["chrome: boom"]))

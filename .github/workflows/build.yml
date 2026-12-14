@@ -115,10 +115,31 @@ jobs:
           ls -la tauri/src-tauri/backend/
           du -sh tauri/src-tauri/backend/
 
+      # A fixed self-signed identity keeps the app's designated requirement
+      # (bundle id + certificate) the same across versions, so macOS privacy grants
+      # such as Full Disk Access survive updates; ad-hoc signing pins them to one build's hash.
+      # Not via APPLE_CERTIFICATE: Tauri's import expects an Apple team certificate.
+      - name: Import code signing certificate
+        env:
+          P12: ${{ secrets.MACOS_CODESIGN_P12 }}
+          P12_PASSWORD: ${{ secrets.MACOS_CODESIGN_PASSWORD }}
+        run: |
+          KC="$RUNNER_TEMP/codesign.keychain-db"
+          KC_PASSWORD=$(openssl rand -hex 16)
+          echo "$P12" | base64 --decode > "$RUNNER_TEMP/codesign.p12"
+          security create-keychain -p "$KC_PASSWORD" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "$KC_PASSWORD" "$KC"
+          security import "$RUNNER_TEMP/codesign.p12" -k "$KC" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KC_PASSWORD" "$KC" > /dev/null
+          rm "$RUNNER_TEMP/codesign.p12"
+          read -ra EXISTING <<< "$(security list-keychains -d user | tr -d '"' | tr '\n' ' ')"
+          security list-keychains -d user -s "$KC" "${EXISTING[@]}"
+
       - name: Build Tauri app (${{ matrix.target }})
         working-directory: tauri
         env:
-          APPLE_SIGNING_IDENTITY: "-"
+          APPLE_SIGNING_IDENTITY: EchoSmith Code Signing
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
@@ -128,6 +149,9 @@ jobs:
         run: |
           APP="tauri/src-tauri/target/${{ matrix.target }}/release/bundle/macos/EchoSmith.app"
           BACKEND="$APP/Contents/Resources/backend"
+          # Signed by the fixed certificate: a different one would drop every user's privacy grants
+          codesign -d -r- "$APP" 2>&1 | grep 'certificate leaf = H"42dac4533629eb0ea4f755e3148de28c571f1014"'
+          codesign --verify --deep --strict "$APP"
           fail=0
           for f in "$APP/Contents/MacOS/EchoSmith" "$BACKEND/backend" \
                    "$BACKEND/_internal/ffmpeg_bin/ffmpeg" "$BACKEND/_internal/ffmpeg_bin/ffprobe" \
